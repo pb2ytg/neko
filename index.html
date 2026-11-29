@@ -59,6 +59,12 @@
   .stat.wide{grid-column:1/-1}
   .line{font-size:14px;color:var(--ink);line-height:1.7}
   .line .pend{color:var(--warn);font-size:12px}
+  .dt{display:flex;gap:8px}
+  .dt select{flex:1;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-size:17px;-webkit-appearance:none;appearance:none;text-align:center}
+  .dt select:last-child{flex:0 0 38%}
+  .catsec{border-left:4px solid var(--c);padding-left:12px;margin-bottom:18px}
+  .cathead{font-weight:800;font-size:17px;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+  .cathead .dot{width:12px;height:12px;border-radius:50%;background:var(--c)}
   .info{font-size:13px;color:var(--sub);background:var(--bg);border-radius:10px;padding:8px 10px;margin-bottom:8px}
   .alert{color:var(--danger);font-weight:700}
 
@@ -96,7 +102,8 @@
   @keyframes up{from{transform:translateY(40px);opacity:.5}}
   .sheet-head{position:sticky;top:0;background:var(--card);display:flex;align-items:center;justify-content:space-between;
     padding:14px 0 10px;border-bottom:1px solid var(--line);margin-bottom:12px;z-index:1}
-  .sheet-head b{font-size:17px}
+  .sheet-head b{font-size:17px;text-align:center;padding:0 6px}
+  .sheet-head button{white-space:nowrap}
   .sheet-head button{padding:6px 4px;color:var(--sub)}
   .sheet-head .primary{color:#fff;background:var(--accent);padding:7px 16px;border-radius:99px;font-weight:700}
   .field{margin-bottom:16px}
@@ -189,21 +196,20 @@
 <div id="setup" class="setup" hidden>
   <div class="setup-in">
     <h2>🐾 ねこ日誌の設定</h2>
-    <p>はじめに一度だけ入力します。設定はこの iPhone の中にだけ保存されます。</p>
-    <div class="field"><label class="l">データのURL（Apps Script のウェブアプリURL）</label>
-      <input type="url" id="cfgUrl" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
-    <div class="field"><label class="l">合言葉</label>
-      <input type="password" id="cfgKey" autocomplete="off" autocapitalize="off" autocorrect="off"></div>
+    <p>記録した人として残す名前を入力してください。この iPhone の中にだけ保存されます。</p>
     <div class="field"><label class="l">あなたの名前（記録者として残ります）</label>
       <input type="text" id="cfgWho" placeholder="例：パパ、ママ"></div>
     <div id="cfgErr" class="err"></div>
-    <button id="cfgSave" class="bigbtn">接続して始める</button>
+    <button id="cfgSave" class="bigbtn">はじめる</button>
     <button id="cfgClose" class="linkbtn" hidden>閉じる</button>
   </div>
 </div>
 
 <script>
 /* ================= 設定 ================= */
+// ▼▼▼ Apps Script のウェブアプリURL（…/exec）を ' ' の間に貼り付ける ▼▼▼
+const API_URL = 'https://script.google.com/macros/s/AKfycbzSE7y6DG5EExJzta6AKpYzbFMgQhgJNx13dL-lHKL-Nll1HBU4AsADMh3Gfrwrkh7iYg/exec';
+// ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 const SHARED = '2匹';   // お水は2匹共通で記録
 const TYPES = {
   '給餌':   { icon:'🍚', unit:'g'  },
@@ -216,14 +222,16 @@ const TYPES = {
   '体重':   { icon:'⚖️', unit:'kg' },
   '状態':   { icon:'🩺' },
 };
-const ACTIONS = [['ごはん','🍚'],['お水','💧'],['投薬','💊'],['トイレ','🚽'],['体重','⚖️'],['状態','🩺']];
+const SHOW_TOILET = false;   // トイレ機能を使うときは true にする
+const ACTIONS = [['ごはん','🍚'],['お水','💧'],['投薬','💊'],['トイレ','🚽'],['体重','⚖️'],['状態','🩺']]
+  .filter(a => SHOW_TOILET || a[0] !== 'トイレ');
 const TOILET_KINDS = ['おしっこ','うんち'];
 const TOILET_TAGS  = ['正常','軟便','下痢','便秘','血便','血尿','量多い','量少ない','粗相'];
 const MOODS        = ['元気','ふつう','元気ない'];
 const SYMPTOMS     = ['嘔吐','毛玉吐き','食欲低下','くしゃみ','鼻水','目やに','咳','よだれ','震え','かゆがる'];
 const BAD_TAGS     = new Set(['軟便','下痢','便秘','血便','血尿','粗相','元気ない',
                               '嘔吐','食欲低下','くしゃみ','鼻水','目やに','咳','よだれ','震え','かゆがる']);
-const LS_WHO = 'nekonisshi.recorder', LS_CAT = 'nekonisshi.cat', LS_CFG = 'nekonisshi.cfg';
+const LS_WHO = 'nekonisshi.recorder', LS_CAT = 'nekonisshi.cat';
 
 /* ================= 状態 ================= */
 const S = { cats:[], records:[], catIdx:0, day:startOfDay(new Date()), view:'log', who:'', busy:false };
@@ -245,13 +253,13 @@ function tagHtml(s){ return tagList(s).map(t=>`<span class="tag ${BAD_TAGS.has(t
 function mealName(d){ const h = new Date(d).getHours(); return h < 11 ? '朝' : h < 16 ? '昼' : '夜'; }
 
 /* サーバー（Apps Script）との通信 */
-let CFG = (()=>{ try{ return JSON.parse(lsGet(LS_CFG)||'{}'); }catch(e){ return {}; } })();
+const API_OK = /^https:\/\/script\.google\.com\/.+\/exec$/.test(API_URL);
 async function call(action, ...args){
-  if (!CFG.url || !CFG.key) throw new Error('設定が必要です');
+  if (!API_OK) throw new Error('index.html の API_URL が設定されていません');
   let res;
   try{
     // Content-Type を付けない（text/plain）ことで、Apps Script でもそのまま受け付けられる
-    res = await fetch(CFG.url, { method:'POST', body: JSON.stringify({ key:CFG.key, action, args }) });
+    res = await fetch(API_URL, { method:'POST', body: JSON.stringify({ action, args }) });
   }catch(e){ throw new Error('通信できませんでした（電波・URLを確認）'); }
   const txt = await res.text();
   let j; try{ j = JSON.parse(txt); }catch(e){ throw new Error('URLが違うか、デプロイの設定が「全員」になっていません'); }
@@ -266,7 +274,7 @@ function toast(msg, err){
 
 /* ================= データ ================= */
 async function load(silent){
-  if (S.busy || !CFG.url || !CFG.key) return false;
+  if (S.busy) return false;
   S.busy = true; $('refreshBtn').classList.add('spin');
   try{
     const d = await call('getData', 180);
@@ -276,9 +284,7 @@ async function load(silent){
     if (!silent) toast('最新の状態です');
     return true;
   }catch(e){
-    if (!$('setup').hidden){ $('cfgErr').textContent = e.message || String(e); }
-    else toast('読み込みに失敗：' + (e.message || e), true);
-    if (/合言葉/.test(e.message||'') && $('setup').hidden) openSetup(e.message);
+    toast('読み込みに失敗：' + (e.message || e), true);
     return false;
   }finally{
     S.busy = false; $('refreshBtn').classList.remove('spin'); $('loading').hidden = true;
@@ -377,10 +383,10 @@ function renderLog(){
       <div class="line">${mealLines || none}</div></div>
     <div class="stat wide"><div class="k">💧 お水（2匹共通）― 飲んだ量</div>
       <div class="line">${waterLines || none}</div></div>
-    <div class="stat"><div class="k">🚽 トイレ</div>
+    ${SHOW_TOILET ? `<div class="stat"><div class="k">🚽 トイレ</div>
       <div class="v">${pee}<small> 尿</small> ${poo}<small> 便</small></div>
-      <div class="s">${toiletBad.length ? '<span class="alert">⚠ '+esc(toiletBad.join('・'))+'</span>' : (toilets.length?'異常なし':'記録なし')}</div></div>
-    <div class="stat"><div class="k">⚖️ 体重</div>
+      <div class="s">${toiletBad.length ? '<span class="alert">⚠ '+esc(toiletBad.join('・'))+'</span>' : (toilets.length?'異常なし':'記録なし')}</div></div>` : ''}
+    <div class="stat ${SHOW_TOILET?'':'wide'}"><div class="k">⚖️ 体重</div>
       <div class="v">${w ? round(w.value,2) : '—'}<small> kg</small></div>
       <div class="s">${w ? (dayKey(w.date)===dayKey(S.day)?'この日':md(w.date)+'時点') : '記録なし'}${wDiff!=null ? `（前回比 ${wDiff>0?'+':''}${wDiff}）` : ''}</div></div>
     <div class="stat wide"><div class="k">💊 投薬</div>
@@ -391,7 +397,7 @@ function renderLog(){
   $('actions').innerHTML = ACTIONS.map(([k,ic])=>
     `<button class="act" data-type="${k}"><span>${ic}</span>${k}</button>`).join('');
 
-  const tl = list.concat(shared).sort((a,b)=>b.date-a.date);
+  const tl = list.filter(r=>SHOW_TOILET || r.type!=='トイレ').concat(shared).sort((a,b)=>b.date-a.date);
   $('timeline').innerHTML = tl.length ? tl.map(r=>{
     const t = TYPES[r.type] || {icon:'📝'};
     let main = r.type + (r.cat===SHARED ? '（2匹）' : '');
@@ -405,36 +411,75 @@ function renderLog(){
 }
 
 /* ================= 記録フォーム ================= */
-let form = null; // {type, prev, v}
+let form = null; // {type, v, prev, catPrev}
+
+/* 日時は「日付」と「30分単位の時刻」をそれぞれ選ぶ */
+function roundTo30(d){ const x = new Date(d); x.setSeconds(0,0); x.setMinutes(Math.round(x.getMinutes()/30)*30); return x; }
+function formAt(v){ return new Date(`${v.date}T${v.time}:00`); }
+function dateOptions(sel){
+  const today = startOfDay(new Date()), opts = [];
+  for (let i = 0; i < 14; i++){
+    const d = addDays(today, -i);
+    const label = (i===0 ? '今日 ' : i===1 ? '昨日 ' : '') + `${md(d)}（${'日月火水木金土'[d.getDay()]}）`;
+    opts.push([dayKey(d), label]);
+  }
+  if (!opts.some(o=>o[0]===sel)) opts.push([sel, sel]);
+  return opts;
+}
+function timeOptions(){
+  const t = [];
+  for (let h = 0; h < 24; h++) for (const m of ['00','30']) t.push(String(h).padStart(2,'0')+':'+m);
+  return t;
+}
+// 残量がまだ確認されていない前回分（at より前で一番新しい、あげた記録）
+function pendingPrev(pairs, at){
+  const before = pairs.filter(p => p.f.date < at);
+  const last = before[before.length-1];
+  return last && last.left == null ? last.f : null;
+}
 
 function openForm(type){
   const c = cat(); if (!c) return;
   if (!S.who){ openSetup(); return; }
   const now = new Date();
-  const at = +S.day === +startOfDay(now) ? now : new Date(S.day.getTime() + 12*3600e3);
-  form = { type, prev:null, v:{ at: localInput(at), value:'', left:'', detail:'', tags:[], kinds:[], memo:'', dose:'' } };
+  const at = roundTo30(+S.day === +startOfDay(now) ? now : new Date(S.day.getTime() + 12*3600e3));
+  form = { type, prev:null, catPrev:{}, v:{ date: dayKey(at), time: hhmm(at), value:'', left:'', detail:'', tags:[], kinds:[], memo:'', dose:'' } };
+  const v = form.v;
 
-  if (type==='ごはん' || type==='お水'){
-    const pairs = type==='ごはん' ? foodPairs(c.name) : waterPairs();
-    const before = pairs.filter(p => p.f.date < at);
-    const last = before[before.length-1];
-    if (last && last.left == null) form.prev = last.f;           // 残量がまだ確認されていない前回分
-    const lastGive = pairs[pairs.length-1];
-    if (lastGive) form.v.value = String(lastGive.f.value);       // 前回と同じ量で初期化
-    if (type==='ごはん') form.v.detail = (lastGive && lastGive.f.detail) || c.foods[0] || '';
+  if (type==='ごはん'){
+    // 2匹まとめて：猫ごとに left_i / value_i / detail_i
+    S.cats.forEach((k,i)=>{
+      const pairs = foodPairs(k.name);
+      const lastGive = pairs[pairs.length-1];
+      v['left_'+i] = ''; v['value_'+i] = lastGive ? String(lastGive.f.value) : '';
+      v['detail_'+i] = (lastGive && lastGive.f.detail) || k.foods[0] || '';
+    });
   }
-  if (type==='体重'){ const w = latestWeight(c.name, now); if (w) form.v.value = String(w.value); }
-  if (type==='状態') form.v.detail = '元気';
+  if (type==='お水'){
+    const pairs = waterPairs(); const lastGive = pairs[pairs.length-1];
+    if (lastGive) v.value = String(lastGive.f.value);
+  }
+  if (type==='体重'){ const w = latestWeight(c.name, now); if (w) v.value = String(w.value); }
+  if (type==='状態') v.detail = '元気';
 
-  $('sheetTitle').textContent = `${ACTIONS.find(a=>a[0]===type)[1]} ${type}（${type==='お水' ? '2匹共通' : c.name}）`;
+  const who = type==='ごはん' ? '2匹' : type==='お水' ? '2匹共通' : c.name;
+  $('sheetTitle').textContent = `${ACTIONS.find(a=>a[0]===type)[1]} ${type}（${who}）`;
   renderForm();
   $('sheet').hidden = false;
 }
 
 function renderForm(){
-  const {type, v, prev} = form; const c = cat();
+  const {type, v} = form; const c = cat();
+  const at = formAt(v);
+  // 日時に合わせて「前回分」を求め直す
+  if (type==='ごはん') S.cats.forEach((k,i)=> form.catPrev[i] = pendingPrev(foodPairs(k.name), at));
+  if (type==='お水') form.prev = pendingPrev(waterPairs(), at);
+  const prev = form.prev;
+
   const F = [];
-  F.push(`<div class="field"><label class="l">日時</label><input type="datetime-local" data-k="at" value="${esc(v.at)}"></div>`);
+  F.push(`<div class="field"><label class="l">日時</label><div class="dt">
+    <select data-k="date">${dateOptions(v.date).map(([k,l])=>`<option value="${k}" ${k===v.date?'selected':''}>${l}</option>`).join('')}</select>
+    <select data-k="time">${timeOptions().map(t=>`<option ${t===v.time?'selected':''}>${t}</option>`).join('')}</select></div></div>`);
 
   const num = (label, key, unit, step, presets, ph) => `<div class="field"><label class="l">${label}</label>
     <div class="numrow"><button data-step="-${step}" data-key="${key}">−</button>
@@ -449,9 +494,14 @@ function renderForm(){
   const prevInfo = (p, unit) => `<div class="info">前回：${md(p.date)} ${mealName(p.date)} ${hhmm(p.date)}　${esc(p.detail||'')} ${round(p.value)}${unit}</div>`;
 
   if (type==='ごはん'){
-    if (prev){ F.push(prevInfo(prev,'g')); F.push(num('① 前回分の残り','left','g',1,[0,3,5,10,15,20],'未確認なら空欄')); }
-    F.push(num(prev ? '② 今回あげる量' : '今回あげる量','value','g',5,[20,25,30,35,40,50],'あげない場合は空欄'));
-    F.push(single('フード','detail',c.foods,true));
+    S.cats.forEach((k,i)=>{
+      const p = form.catPrev[i];
+      F.push(`<div class="catsec" style="--c:${esc(k.color)}"><div class="cathead"><span class="dot"></span>${esc(k.name)}</div>`);
+      if (p){ F.push(prevInfo(p,'g')); F.push(num('① 前回分の残り','left_'+i,'g',1,[0,3,5,10,15],'未確認なら空欄')); }
+      F.push(num(p ? '② 今回あげる量' : '今回あげる量','value_'+i,'g',5,[25,30,35,40],'あげない場合は空欄'));
+      F.push(single('フード','detail_'+i,k.foods,true));
+      F.push('</div>');
+    });
   }
   if (type==='お水'){
     if (prev){ F.push(prevInfo(prev,'ml')); F.push(num('① 前回分の残量','left','ml',10,null,'未確認なら空欄')); }
@@ -475,40 +525,53 @@ function syncInputs(){
 $('sheetBody').addEventListener('click', e=>{
   const b = e.target.closest('button'); if (!b) return;
   e.preventDefault(); syncInputs();
-  const v = form.v, NUM = ['value','left'];
+  const v = form.v, isNum = k => /^(value|left)(_\d+)?$/.test(k);
   if (b.dataset.step){ const k = b.dataset.key; const n = (parseFloat(v[k])||0) + parseFloat(b.dataset.step); v[k] = String(Math.max(0, round(n,2))); }
-  else if (b.dataset.set){ const k = b.dataset.set; v[k] = (v[k]===b.dataset.val && !NUM.includes(k)) ? '' : b.dataset.val; }
+  else if (b.dataset.set){ const k = b.dataset.set; v[k] = (v[k]===b.dataset.val && !isNum(k)) ? '' : b.dataset.val; }
   else if (b.dataset.toggle){ const arr = v[b.dataset.toggle], x = b.dataset.val; const i = arr.indexOf(x); i>=0 ? arr.splice(i,1) : arr.push(x); }
   renderForm();
 });
+// 日付・時刻を変えたら「前回分」を更新
+$('sheetBody').addEventListener('change', e=>{
+  if (e.target.matches('select[data-k]') && form && (form.type==='ごはん' || form.type==='お水')){ syncInputs(); renderForm(); }
+});
 
-function parseAmount(s){ if (String(s).trim()==='') return null; const n = parseFloat(s); return (isFinite(n) && n >= 0) ? n : NaN; }
+function parseAmount(s){ if (String(s ?? '').trim()==='') return null; const n = parseFloat(s); return (isFinite(n) && n >= 0) ? n : NaN; }
+
+// 「前回の残り」と「今回の量」から記録を作る（エラー時は文字列を返す）
+function giveRecords(list, base, at, o){
+  const left = o.prev ? parseAmount(o.left) : null, amt = parseAmount(o.value);
+  const who = o.label ? o.label + '：' : '';
+  if (Number.isNaN(left) || Number.isNaN(amt)) return who + '量は0以上の数字で入力してください';
+  if (left!=null){
+    if (left > o.prev.value) return `${who}残りが前回の量（${round(o.prev.value)}${o.unit}）より多いです`;
+    list.push({...base, cat:o.cat, type:o.leftType, value:left, unit:o.unit, detail:o.prev.detail||'',
+               memo: amt==null ? base.memo : '', at:new Date(at.getTime()-1000).toISOString()});
+  }
+  if (amt!=null) list.push({...base, cat:o.cat, type:o.giveType, value:amt, unit:o.unit, detail:o.detail||'', at:at.toISOString()});
+  return null;
+}
 
 async function saveForm(){
-  syncInputs();
-  const {type, v, prev} = form; const c = cat();
-  const at = new Date(v.at);
-  if (isNaN(at)) return toast('日時を入力してください', true);
+  syncInputs(); renderForm(); syncInputs();
+  const {type, v} = form; const c = cat();
+  const at = formAt(v);
+  if (isNaN(at)) return toast('日時を選んでください', true);
+  if (at > new Date(Date.now() + 30*60e3)) return toast('未来の時刻になっています', true);
   const base = { by:S.who, memo:v.memo.trim(), value:null, unit:'', detail:'', tags:'' };
   const list = [];
 
-  if (type==='ごはん' || type==='お水'){
-    const food = type==='ごはん';
-    const catName = food ? c.name : SHARED, unit = food ? 'g' : 'ml';
-    const left = prev ? parseAmount(v.left) : null, amt = parseAmount(v.value);
-    if (Number.isNaN(left) || Number.isNaN(amt)) return toast('量は0以上の数字で入力してください', true);
-    if (left==null && amt==null) return toast('量を入力してください', true);
-    if (left!=null){
-      if (left > prev.value) return toast(`残りが前回の量（${round(prev.value)}${unit}）より多いです`, true);
-      if (at <= prev.date) return toast('日時が前回より前になっています', true);
-      list.push({...base, cat:catName, type: food?'食べ残し':'水残量', value:left, unit,
-                 detail: food ? (prev.detail||'') : '', memo: amt==null ? base.memo : '',
-                 at: new Date(at.getTime()-1000).toISOString()});
+  if (type==='ごはん'){
+    for (let i = 0; i < S.cats.length; i++){
+      const err = giveRecords(list, base, at, { cat:S.cats[i].name, label:S.cats[i].name, prev:form.catPrev[i],
+        left:v['left_'+i], value:v['value_'+i], detail:String(v['detail_'+i]||'').trim(), unit:'g', giveType:'給餌', leftType:'食べ残し' });
+      if (err) return toast(err, true);
     }
-    if (amt!=null){
-      list.push({...base, cat:catName, type: food?'給餌':'給水', value:amt, unit,
-                 detail: food ? v.detail.trim() : '', at: at.toISOString()});
-    }
+    if (!list.length) return toast('量を入力してください', true);
+  } else if (type==='お水'){
+    const err = giveRecords(list, base, at, { cat:SHARED, prev:form.prev, left:v.left, value:v.value, unit:'ml', giveType:'給水', leftType:'水残量' });
+    if (err) return toast(err, true);
+    if (!list.length) return toast('量を入力してください', true);
   } else {
     const rec = {...base, cat:c.name, type, at:at.toISOString()};
     if (type==='投薬'){
@@ -574,6 +637,7 @@ function renderCharts(){
 
   $('chartIntake').innerHTML = bars(agg, [{k:'eat',c:c.color,n:`${c.name}の食べた量 g（残り確認済みの分）`}], W, H, P);
   $('chartWater').innerHTML  = bars(agg, [{k:'water',c:'#5aa9d6',n:'2匹合計 ml（給水した日に表示）'}], W, H, P);
+  $('chartToilet').parentElement.hidden = !SHOW_TOILET;
   $('chartToilet').innerHTML = bars(agg, [{k:'pee',c:'#e3c04f',n:'おしっこ'},{k:'poo',c:'#9c7b5b',n:'うんち'}], W, H, P);
 }
 
@@ -591,28 +655,19 @@ function bars(agg, series, W, H, P){
   return `<svg viewBox="0 0 ${W} ${H}">${svg}</svg><div class="legend">${series.map(s=>`<span><i style="background:${esc(s.c)}"></i>${s.n}</span>`).join('')}</div>`;
 }
 
-/* ================= 設定画面 ================= */
-function openSetup(msg){
-  $('cfgUrl').value = CFG.url || ''; $('cfgKey').value = CFG.key || ''; $('cfgWho').value = S.who || '';
-  $('cfgErr').textContent = msg && !/設定が必要/.test(msg) ? msg : '';
-  $('cfgClose').hidden = !(CFG.url && CFG.key && S.cats.length);
-  $('setup').hidden = false; $('loading').hidden = true;
+/* ================= 名前の設定 ================= */
+function openSetup(){
+  $('cfgWho').value = S.who || ''; $('cfgErr').textContent = '';
+  $('cfgClose').hidden = !S.who;
+  $('setup').hidden = false;
 }
 function askWho(){ openSetup(); }
 $('cfgClose').onclick = ()=> $('setup').hidden = true;
-$('cfgSave').onclick = async ()=>{
-  const url = $('cfgUrl').value.trim(), key = $('cfgKey').value.trim(), who = $('cfgWho').value.trim().slice(0,20);
-  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) return $('cfgErr').textContent = 'URLは https://script.google.com/… で始まり /exec で終わるものを貼り付けてください';
-  if (!key) return $('cfgErr').textContent = '合言葉を入力してください';
+$('cfgSave').onclick = ()=>{
+  const who = $('cfgWho').value.trim().slice(0,20);
   if (!who) return $('cfgErr').textContent = '名前を入力してください';
-  CFG = { url, key }; S.who = who;
-  const btn = $('cfgSave'); btn.disabled = true; btn.textContent = '接続中…'; $('cfgErr').textContent = '';
-  const ok = await load(true);
-  btn.disabled = false; btn.textContent = '接続して始める';
-  if (ok){
-    lsSet(LS_CFG, JSON.stringify(CFG)); lsSet(LS_WHO, S.who);
-    $('whoBtn').textContent = '👤 ' + S.who; $('setup').hidden = true; toast('接続しました');
-  }
+  S.who = who; lsSet(LS_WHO, who);
+  $('whoBtn').textContent = '👤 ' + who; $('setup').hidden = true;
 };
 
 /* ================= イベント ================= */
@@ -647,8 +702,8 @@ setInterval(()=>{ if (!document.hidden && !form) load(true); }, 60000);
 /* ================= 起動 ================= */
 S.who = lsGet(LS_WHO) || '';
 $('whoBtn').textContent = S.who ? '👤 ' + S.who : '👤 名前を設定';
-if (!CFG.url || !CFG.key || !S.who) openSetup();
-else load(true).then(()=>{
+if (!S.who) openSetup();
+load(true).then(()=>{
   const saved = lsGet(LS_CAT); const i = S.cats.findIndex(c=>c.name===saved);
   if (i >= 0){ S.catIdx = i; render(); }
 });
