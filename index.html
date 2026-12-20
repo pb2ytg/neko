@@ -37,6 +37,7 @@
   @keyframes spin{to{transform:rotate(360deg)}}
 
   .cat-tabs{display:flex;gap:8px;padding:6px 0 10px;overflow-x:auto}
+  .cat-tabs[hidden]{display:none}
   .cat-tab{flex:1;min-width:110px;padding:12px;border-radius:var(--radius);background:var(--card);
     border:2px solid var(--line);font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center;gap:8px}
   .cat-tab .dot{width:12px;height:12px;border-radius:50%}
@@ -59,6 +60,16 @@
   .stat.wide{grid-column:1/-1}
   .line{font-size:14px;color:var(--ink);line-height:1.7}
   .line .pend{color:var(--warn);font-size:12px}
+  .catblk + .catblk{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+  .cathd{display:flex;align-items:center;gap:6px;font-weight:800;font-size:15px;margin:4px 0 2px}
+  .cathd .dot{width:10px;height:10px;border-radius:50%;background:var(--c)}
+  .cathd-x{margin-left:auto;font-weight:500;font-size:13px;color:var(--sub)}
+  .cathd-x b{color:var(--ink);font-size:15px}
+  .wrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .wcell .v{font-size:20px;font-weight:800}
+  .wcell .v small{font-size:12px;font-weight:500;color:var(--sub)}
+  .who2{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;margin-right:6px;vertical-align:2px;
+    color:#fff;background:var(--c,#8a8078)}
   .meal{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;padding:5px 0;font-size:15px;color:var(--ink)}
   .meal + .meal{border-top:1px dashed var(--line)}
   .meal .when{font-weight:700;min-width:3.6em}
@@ -127,6 +138,7 @@
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .chip{padding:8px 12px;border-radius:99px;border:1px solid var(--line);background:var(--bg);font-size:14px}
   .chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .chip.catchip.on{background:var(--c);border-color:var(--c)}
   .chip.bad.on{background:var(--danger);border-color:var(--danger)}
 
   #toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);
@@ -349,78 +361,87 @@ function renderCats(){
     `<button class="cat-tab ${i===S.catIdx?'on':''}" style="--c:${esc(c.color)}" data-i="${i}">
        <span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')
     || '<div class="empty">「猫」シートに猫を登録してください</div>';
-  document.documentElement.style.setProperty('--accent', cat() ? cat().color : '#e8915b');
+  $('catTabs').hidden = S.view === 'log';   // 記録画面は2匹まとめて表示、グラフ画面だけ猫を選ぶ
+  document.documentElement.style.setProperty('--accent', S.view==='chart' && cat() ? cat().color : '#e8915b');
 }
 
 function renderLog(){
-  const c = cat(); if (!c) return;
+  if (!S.cats.length) return;
   const today = startOfDay(new Date());
   const isToday = +S.day === +today;
   const wd = '日月火水木金土'[S.day.getDay()];
   $('dateLabel').innerHTML = `${S.day.getMonth()+1}月${S.day.getDate()}日（${wd}）` + (isToday ? '<small>今日</small>' : '<small>今日に戻る</small>');
   $('nextDay').disabled = isToday;
+  const none = '<span style="color:var(--sub)">記録なし</span>';
+  const catHead = (k, extra) => `<div class="cathd" style="--c:${esc(k.color)}"><span class="dot"></span>${esc(k.name)}${extra ? `<span class="cathd-x">${extra}</span>` : ''}</div>`;
 
-  const list = recsOf(c.name, S.day);
-  const shared = recsOf(SHARED, S.day);
-
-  // ごはん
-  const meals = pairsOnDay(foodPairs(c.name), S.day);
-  // 例）朝 8:00 ドライ 30g → [完食] ／ 夜 20:00 ドライ 30g → [10g残し]　※結果をタップで入力・修正
-  const mealLines = meals.map(p => `<div class="meal"><span class="when">${mealName(p.f.date)} ${hm(p.f.date)}</span>
+  // ごはん（2匹）　例）朝 8:00 ドライ 30g → [完食] ／ 夜 20:00 ドライ 30g → [10g残し]　※結果をタップで入力・修正
+  const foodHtml = S.cats.map(k=>{
+    const meals = pairsOnDay(foodPairs(k.name), S.day);
+    const eaten = sumUsed(meals), pend = meals.filter(p=>p.left==null).length;
+    const lines = meals.map(p => `<div class="meal"><span class="when">${mealName(p.f.date)} ${hm(p.f.date)}</span>
       ${esc(p.f.detail)} ${round(p.f.value)}g <span class="arrow">→</span>
       ${p.left==null ? `<button class="res pend" data-give="${esc(p.f.id)}">残りを入力</button>`
         : p.left===0 ? `<button class="res done" data-give="${esc(p.f.id)}">完食</button>`
         : `<button class="res left" data-give="${esc(p.f.id)}">${round(p.left)}g残し</button>`}</div>`).join('');
-  const eaten = sumUsed(meals), pendingMeals = meals.filter(p=>p.left==null).length;
+    const total = !meals.length || pend === meals.length ? '' : `食べた量 <b>${round(eaten)}g</b>${pend ? `（ほか${pend}回分 未確認）` : ''}`;
+    return `<div class="catblk">${catHead(k, total)}${lines || `<div class="line">${none}</div>`}</div>`;
+  }).join('');
 
-  // お水（2匹共通）
+  // お水（2匹共通）　例）朝 8:00 1200ml → [飲水量 300ml（1匹あたり150ml）]
   const waters = pairsOnDay(waterPairs(), S.day);
-  // 例）朝 8:00 1200ml → [飲水量 300ml（1匹あたり150ml）]
   const waterLines = waters.map(p => `<div class="meal"><span class="when">${mealName(p.f.date)} ${hm(p.f.date)}</span>
       ${round(p.f.value)}ml <span class="arrow">→</span>
       ${p.left==null ? `<button class="res pend" data-give="${esc(p.f.id)}">残量を入力</button>`
         : `<button class="res water" data-give="${esc(p.f.id)}">飲水量 ${round(p.used)}ml（1匹あたり${round(p.used/2,0)}ml）</button>`}</div>`).join('');
 
-  const toilets = list.filter(r=>r.type==='トイレ');
-  const pee = toilets.filter(r=>r.detail.includes('おしっこ')).length;
-  const poo = toilets.filter(r=>r.detail.includes('うんち')).length;
-  const toiletBad = [...new Set(toilets.flatMap(r=>tagList(r.tags)).filter(t=>BAD_TAGS.has(t)))];
-  const meds = list.filter(r=>r.type==='投薬');
-  const conds = list.filter(r=>r.type==='状態');
-  const lastCond = conds[conds.length-1];
-  const w = latestWeight(c.name, S.day);
-  const pw = w && prevWeight(c.name, w);
-  const wDiff = (w && pw) ? round(w.value - pw.value, 2) : null;
-  const none = '<span style="color:var(--sub)">記録なし</span>';
+  // 投薬・体重・状態・トイレ（猫ごと）
+  const medHtml = S.cats.map(k=>{
+    const meds = recsOf(k.name, S.day).filter(r=>r.type==='投薬');
+    if (!meds.length) return '';
+    return `<div class="catblk">${catHead(k)}<div class="line">${meds.map(m=>`${hm(m.date)}　${esc(m.detail)}${m.memo?` <span style="color:var(--sub)">${esc(m.memo)}</span>`:''}`).join('<br>')}</div></div>`;
+  }).join('');
+  const weightHtml = S.cats.map(k=>{
+    const w = latestWeight(k.name, S.day), pw = w && prevWeight(k.name, w);
+    const diff = (w && pw) ? round(w.value - pw.value, 2) : null;
+    return `<div class="wcell">${catHead(k)}<div class="v">${w ? round(w.value,2) : '—'}<small> kg</small></div>
+      <div class="s">${w ? (dayKey(w.date)===dayKey(S.day)?'この日':md(w.date)+'時点') : '記録なし'}${diff!=null ? `（前回比 ${diff>0?'+':''}${diff}）` : ''}</div></div>`;
+  }).join('');
+  const condHtml = S.cats.map(k=>{
+    const conds = recsOf(k.name, S.day).filter(r=>r.type==='状態'); const c = conds[conds.length-1];
+    if (!c) return '';
+    return `<div class="catblk">${catHead(k)}<div class="line">${esc(c.detail)} ${tagHtml(c.tags)}${c.memo?`<div class="s">${esc(c.memo)}</div>`:''}</div></div>`;
+  }).join('');
+  const toiletHtml = !SHOW_TOILET ? '' : S.cats.map(k=>{
+    const t = recsOf(k.name, S.day).filter(r=>r.type==='トイレ');
+    const bad = [...new Set(t.flatMap(r=>tagList(r.tags)).filter(x=>BAD_TAGS.has(x)))];
+    return `<div class="wcell">${catHead(k)}<div class="v">${t.filter(r=>r.detail.includes('おしっこ')).length}<small> 尿</small> ${t.filter(r=>r.detail.includes('うんち')).length}<small> 便</small></div>
+      <div class="s">${bad.length ? '<span class="alert">⚠ '+esc(bad.join('・'))+'</span>' : (t.length?'異常なし':'記録なし')}</div></div>`;
+  }).join('');
 
   $('summary').innerHTML = `
-    <div class="stat wide"><div class="k">🍚 ごはん ― この日に食べた量</div>
-      <div class="v">${round(eaten)}<small> g${pendingMeals ? `（ほか${pendingMeals}回分は残り未確認）` : ''}</small></div>
-      <div class="line">${mealLines || none}</div></div>
-    <div class="stat wide"><div class="k">💧 お水（2匹共通）</div>
-      <div class="line">${waterLines || none}</div></div>
-    ${SHOW_TOILET ? `<div class="stat"><div class="k">🚽 トイレ</div>
-      <div class="v">${pee}<small> 尿</small> ${poo}<small> 便</small></div>
-      <div class="s">${toiletBad.length ? '<span class="alert">⚠ '+esc(toiletBad.join('・'))+'</span>' : (toilets.length?'異常なし':'記録なし')}</div></div>` : ''}
-    <div class="stat ${SHOW_TOILET?'':'wide'}"><div class="k">⚖️ 体重</div>
-      <div class="v">${w ? round(w.value,2) : '—'}<small> kg</small></div>
-      <div class="s">${w ? (dayKey(w.date)===dayKey(S.day)?'この日':md(w.date)+'時点') : '記録なし'}${wDiff!=null ? `（前回比 ${wDiff>0?'+':''}${wDiff}）` : ''}</div></div>
-    <div class="stat wide"><div class="k">💊 投薬</div>
-      <div class="line">${meds.length ? meds.map(m=>`${hhmm(m.date)} ${esc(m.detail)}${m.memo?` <span style="color:var(--sub)">${esc(m.memo)}</span>`:''}`).join('<br>') : none}</div></div>
-    <div class="stat wide"><div class="k">🩺 状態</div>
-      <div class="line">${lastCond ? `${esc(lastCond.detail)} ${tagHtml(lastCond.tags)}${lastCond.memo?`<div class="s">${esc(lastCond.memo)}</div>`:''}` : none}</div></div>`;
+    <div class="stat wide"><div class="k">🍚 ごはん</div>${foodHtml}</div>
+    <div class="stat wide"><div class="k">💧 お水（2匹共通）</div><div class="line">${waterLines || none}</div></div>
+    <div class="stat wide"><div class="k">💊 投薬</div>${medHtml || `<div class="line">${none}</div>`}</div>
+    <div class="stat wide"><div class="k">⚖️ 体重</div><div class="wrow">${weightHtml}</div></div>
+    ${SHOW_TOILET ? `<div class="stat wide"><div class="k">🚽 トイレ</div><div class="wrow">${toiletHtml}</div></div>` : ''}
+    <div class="stat wide"><div class="k">🩺 状態</div>${condHtml || `<div class="line">${none}</div>`}</div>`;
 
   $('actions').innerHTML = ACTIONS.map(([k,ic])=>
     `<button class="act" data-type="${k}"><span>${ic}</span>${k}</button>`).join('');
 
-  const tl = list.filter(r=>SHOW_TOILET || r.type!=='トイレ').concat(shared).sort((a,b)=>b.date-a.date);
+  // この日の記録（2匹分＋お水）
+  const colorOf = name => (S.cats.find(k=>k.name===name) || {}).color || '#8a8078';
+  const tl = S.cats.flatMap(k=>recsOf(k.name, S.day)).concat(recsOf(SHARED, S.day))
+    .filter(r=>SHOW_TOILET || r.type!=='トイレ').sort((a,b)=>b.date-a.date);
   $('timeline').innerHTML = tl.length ? tl.map(r=>{
     const t = TYPES[r.type] || {icon:'📝'};
-    let main = r.type + (r.cat===SHARED ? '（2匹）' : '');
+    let main = r.type;
     if (r.value != null) main += ` ${round(r.value, r.type==='体重'?2:1)}${esc(r.unit)}`;
     if (r.detail) main += `　${esc(r.detail)}`;
+    const who = r.cat===SHARED ? '<span class="who2">2匹</span>' : `<span class="who2" style="--c:${esc(colorOf(r.cat))}">${esc(r.cat)}</span>`;
     return `<li><div class="t">${hhmm(r.date)}</div><div class="ic">${t.icon}</div>
-      <div class="body"><div class="main">${main}</div>${tagHtml(r.tags)}
+      <div class="body"><div class="main">${who}${main}</div>${tagHtml(r.tags)}
         <div class="meta">${r.memo?esc(r.memo)+' ・ ':''}${esc(r.by||'')}</div></div>
       <button class="del" data-id="${esc(r.id)}" aria-label="削除">✕</button></li>`;
   }).join('') : '<li class="empty" style="display:block;border:0;background:none">まだ記録がありません</li>';
@@ -454,12 +475,21 @@ function pendingPrev(pairs, at){
   return last && last.left == null ? last.f : null;
 }
 
+const PER_CAT = ['投薬','体重','状態','トイレ'];
+// 前回その記録をつけた猫（なければ1匹目）
+function defaultCatIdx(type){
+  const last = S.records.filter(r=>r.type===type && S.cats.some(k=>k.name===r.cat)).sort((a,b)=>b.date-a.date)[0];
+  const i = last ? S.cats.findIndex(k=>k.name===last.cat) : -1;
+  return i >= 0 ? i : 0;
+}
 function openForm(type){
-  const c = cat(); if (!c) return;
+  if (!S.cats.length) return;
+  const ci = PER_CAT.includes(type) ? defaultCatIdx(type) : 0;
+  const c = S.cats[ci];
   if (!S.who){ openSetup(); return; }
   const now = new Date();
   const at = roundTo30(+S.day === +startOfDay(now) ? now : new Date(S.day.getTime() + 12*3600e3));
-  form = { type, prev:null, catPrev:{}, v:{ date: dayKey(at), time: hhmm(at), value:'', left:'', detail:'', tags:[], kinds:[], memo:'', dose:'レベミル 3メモリ' } };
+  form = { type, prev:null, catPrev:{}, v:{ date: dayKey(at), time: hhmm(at), value:'', left:'', detail:'', tags:[], kinds:[], memo:'', dose:'レベミル 3メモリ', catIdx:ci } };
   const v = form.v;
 
   if (type==='ごはん'){
@@ -478,8 +508,8 @@ function openForm(type){
   if (type==='体重'){ const w = latestWeight(c.name, now); if (w) v.value = String(w.value); }
   if (type==='状態') v.detail = '元気';
 
-  const who = type==='ごはん' ? '2匹' : type==='お水' ? '2匹共通' : c.name;
-  $('sheetTitle').textContent = `${ACTIONS.find(a=>a[0]===type)[1]} ${type}（${who}）`;
+  const who = type==='ごはん' ? '（2匹）' : type==='お水' ? '（2匹共通）' : '';
+  $('sheetTitle').textContent = `${ACTIONS.find(a=>a[0]===type)[1]} ${type}${who}`;
   renderForm();
   $('sheet').hidden = false;
 }
@@ -503,8 +533,9 @@ function openResult(giveId){
 }
 
 function renderForm(){
-  const {type, v} = form; const c = cat();
+  const {type, v} = form;
   if (type==='結果') return renderResultForm();
+  const c = S.cats[v.catIdx] || S.cats[0];
   const at = formAt(v);
   // 日時に合わせて「前回分」を求め直す
   if (type==='ごはん') S.cats.forEach((k,i)=> form.catPrev[i] = pendingPrev(foodPairs(k.name), at));
@@ -515,6 +546,10 @@ function renderForm(){
   F.push(`<div class="field"><label class="l">日時</label><div class="dt">
     <select data-k="date">${dateOptions(v.date).map(([k,l])=>`<option value="${k}" ${k===v.date?'selected':''}>${l}</option>`).join('')}</select>
     <select data-k="time">${timeOptions().map(t=>`<option ${t===v.time?'selected':''}>${t}</option>`).join('')}</select></div></div>`);
+  if (PER_CAT.includes(type)){
+    F.push(`<div class="field"><label class="l">猫</label><div class="chips">${S.cats.map((k,i)=>
+      `<button class="chip catchip ${i===v.catIdx?'on':''}" style="--c:${esc(k.color)}" data-cat="${i}">${esc(k.name)}</button>`).join('')}</div></div>`);
+  }
 
   const num = (label, key, unit, step, presets, ph) => `<div class="field"><label class="l">${label}</label>
     <div class="numrow"><button data-step="-${step}" data-key="${key}">−</button>
@@ -607,6 +642,10 @@ $('sheetBody').addEventListener('click', e=>{
   if (b.dataset.step){ const k = b.dataset.key; const n = (parseFloat(v[k])||0) + parseFloat(b.dataset.step); v[k] = String(Math.max(0, round(n,2))); }
   else if (b.dataset.set){ const k = b.dataset.set; v[k] = (v[k]===b.dataset.val && !isNum(k)) ? '' : b.dataset.val; }
   else if (b.dataset.toggle){ const arr = v[b.dataset.toggle], x = b.dataset.val; const i = arr.indexOf(x); i>=0 ? arr.splice(i,1) : arr.push(x); }
+  else if (b.dataset.cat){
+    v.catIdx = +b.dataset.cat;
+    if (form.type==='体重'){ const w = latestWeight(S.cats[v.catIdx].name, new Date()); v.value = w ? String(w.value) : ''; }
+  }
   renderForm();
 });
 // 日付・時刻を変えたら「前回分」を更新
@@ -633,7 +672,7 @@ function giveRecords(list, base, at, o){
 async function saveForm(){
   if (form && form.type==='結果') return saveResult();
   syncInputs(); renderForm(); syncInputs();
-  const {type, v} = form; const c = cat();
+  const {type, v} = form; const c = S.cats[v.catIdx] || S.cats[0];
   const at = formAt(v);
   if (isNaN(at)) return toast('日時を選んでください', true);
   if (at > new Date(Date.now() + 30*60e3)) return toast('未来の時刻になっています', true);
