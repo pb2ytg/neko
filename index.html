@@ -59,6 +59,15 @@
   .stat.wide{grid-column:1/-1}
   .line{font-size:14px;color:var(--ink);line-height:1.7}
   .line .pend{color:var(--warn);font-size:12px}
+  .meal{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;padding:5px 0;font-size:15px;color:var(--ink)}
+  .meal + .meal{border-top:1px dashed var(--line)}
+  .meal .when{font-weight:700;min-width:3.6em}
+  .meal .arrow{color:var(--sub)}
+  .res{display:inline-block;padding:4px 12px;border-radius:99px;font-weight:800;font-size:15px;border:2px solid transparent}
+  .res.done{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
+  .res.left{background:color-mix(in srgb,var(--warn) 16%,transparent);color:#b5781a;border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+  .res.water{background:color-mix(in srgb,#5aa9d6 16%,transparent);color:#2f7fae;border-color:color-mix(in srgb,#5aa9d6 45%,transparent)}
+  .res.pend{background:transparent;color:var(--sub);border:2px dashed var(--line);font-weight:600;font-size:13px}
   .dt{display:flex;gap:8px}
   .dt select{flex:1;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-size:17px;-webkit-appearance:none;appearance:none;text-align:center}
   .dt select:last-child{flex:0 0 38%}
@@ -242,6 +251,7 @@ function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 function startOfDay(d){ const x = new Date(d); x.setHours(0,0,0,0); return x; }
 function addDays(d,n){ const x = new Date(d); x.setDate(x.getDate()+n); return x; }
 function dayKey(d){ d = new Date(d); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function hm(d){ d = new Date(d); return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0'); }
 function hhmm(d){ d = new Date(d); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
 function md(d){ d = new Date(d); return (d.getMonth()+1)+'/'+d.getDate(); }
 function localInput(d){ return dayKey(d)+'T'+hhmm(d); }
@@ -355,15 +365,21 @@ function renderLog(){
 
   // ごはん
   const meals = pairsOnDay(foodPairs(c.name), S.day);
-  const mealLines = meals.map(p => `${mealName(p.f.date)} ${hhmm(p.f.date)} ${esc(p.f.detail)} ${round(p.f.value)}g → ` +
-      (p.left==null ? '<span class="pend">次のごはんで残りを確認</span>' : `残り ${round(p.left)}g ＝ <b>${round(p.used)}g</b>`)).join('<br>');
+  // 例）朝 8:00 ドライ 30g → [完食] ／ 夜 20:00 ドライ 30g → [10g残し]　※結果をタップで入力・修正
+  const mealLines = meals.map(p => `<div class="meal"><span class="when">${mealName(p.f.date)} ${hm(p.f.date)}</span>
+      ${esc(p.f.detail)} ${round(p.f.value)}g <span class="arrow">→</span>
+      ${p.left==null ? `<button class="res pend" data-give="${esc(p.f.id)}">残りを入力</button>`
+        : p.left===0 ? `<button class="res done" data-give="${esc(p.f.id)}">完食</button>`
+        : `<button class="res left" data-give="${esc(p.f.id)}">${round(p.left)}g残し</button>`}</div>`).join('');
   const eaten = sumUsed(meals), pendingMeals = meals.filter(p=>p.left==null).length;
 
   // お水（2匹共通）
   const waters = pairsOnDay(waterPairs(), S.day);
-  const waterLines = waters.map(p => `${hhmm(p.f.date)} 給水 ${round(p.f.value)}ml → ` +
-      (p.left==null ? '<span class="pend">翌朝に残量を確認</span>'
-                    : `残り ${round(p.left)}ml ＝ <b>${round(p.used)}ml</b>（1匹あたり約${round(p.used/2,0)}ml）`)).join('<br>');
+  // 例）朝 8:00 1200ml → [飲水量 300ml（1匹あたり150ml）]
+  const waterLines = waters.map(p => `<div class="meal"><span class="when">${mealName(p.f.date)} ${hm(p.f.date)}</span>
+      ${round(p.f.value)}ml <span class="arrow">→</span>
+      ${p.left==null ? `<button class="res pend" data-give="${esc(p.f.id)}">残量を入力</button>`
+        : `<button class="res water" data-give="${esc(p.f.id)}">飲水量 ${round(p.used)}ml（1匹あたり${round(p.used/2,0)}ml）</button>`}</div>`).join('');
 
   const toilets = list.filter(r=>r.type==='トイレ');
   const pee = toilets.filter(r=>r.detail.includes('おしっこ')).length;
@@ -378,10 +394,10 @@ function renderLog(){
   const none = '<span style="color:var(--sub)">記録なし</span>';
 
   $('summary').innerHTML = `
-    <div class="stat wide"><div class="k">🍚 ごはん ― 食べた量</div>
+    <div class="stat wide"><div class="k">🍚 ごはん ― この日に食べた量</div>
       <div class="v">${round(eaten)}<small> g${pendingMeals ? `（ほか${pendingMeals}回分は残り未確認）` : ''}</small></div>
       <div class="line">${mealLines || none}</div></div>
-    <div class="stat wide"><div class="k">💧 お水（2匹共通）― 飲んだ量</div>
+    <div class="stat wide"><div class="k">💧 お水（2匹共通）</div>
       <div class="line">${waterLines || none}</div></div>
     ${SHOW_TOILET ? `<div class="stat"><div class="k">🚽 トイレ</div>
       <div class="v">${pee}<small> 尿</small> ${poo}<small> 便</small></div>
@@ -443,7 +459,7 @@ function openForm(type){
   if (!S.who){ openSetup(); return; }
   const now = new Date();
   const at = roundTo30(+S.day === +startOfDay(now) ? now : new Date(S.day.getTime() + 12*3600e3));
-  form = { type, prev:null, catPrev:{}, v:{ date: dayKey(at), time: hhmm(at), value:'', left:'', detail:'', tags:[], kinds:[], memo:'', dose:'' } };
+  form = { type, prev:null, catPrev:{}, v:{ date: dayKey(at), time: hhmm(at), value:'', left:'', detail:'', tags:[], kinds:[], memo:'', dose:'レベミル 3メモリ' } };
   const v = form.v;
 
   if (type==='ごはん'){
@@ -451,7 +467,7 @@ function openForm(type){
     S.cats.forEach((k,i)=>{
       const pairs = foodPairs(k.name);
       const lastGive = pairs[pairs.length-1];
-      v['left_'+i] = ''; v['value_'+i] = lastGive ? String(lastGive.f.value) : '';
+      v['left_'+i] = '0'; v['value_'+i] = lastGive ? String(lastGive.f.value) : '';
       v['detail_'+i] = (lastGive && lastGive.f.detail) || k.foods[0] || '';
     });
   }
@@ -468,8 +484,27 @@ function openForm(type){
   $('sheet').hidden = false;
 }
 
+/* 結果（残り）だけを入力・修正する：まとめ欄の［完食］［残りを入力］などをタップ */
+function findPair(giveId){
+  const g = S.records.find(r=>r.id===giveId); if (!g) return null;
+  const food = g.type==='給餌';
+  const pairs = food ? foodPairs(g.cat) : waterPairs();
+  const i = pairs.findIndex(p=>p.f.id===giveId);
+  return { food, pair:pairs[i], next:pairs[i+1] || null };
+}
+function openResult(giveId){
+  if (!S.who){ openSetup(); return; }
+  const r = findPair(giveId); if (!r) return;
+  const {food, pair} = r;
+  form = { type:'結果', giveId, v:{ left: pair.left!=null ? String(pair.left) : (food ? '0' : ''), memo:'' } };
+  $('sheetTitle').textContent = food ? `🍚 残り（${pair.f.cat}）` : '💧 お水の残量';
+  renderForm();
+  $('sheet').hidden = false;
+}
+
 function renderForm(){
   const {type, v} = form; const c = cat();
+  if (type==='結果') return renderResultForm();
   const at = formAt(v);
   // 日時に合わせて「前回分」を求め直す
   if (type==='ごはん') S.cats.forEach((k,i)=> form.catPrev[i] = pendingPrev(foodPairs(k.name), at));
@@ -518,6 +553,49 @@ function renderForm(){
   $('sheetBody').innerHTML = F.join('');
 }
 
+function renderResultForm(){
+  const r = findPair(form.giveId); if (!r){ closeForm(); return; }
+  const {food, pair} = r, f = pair.f, v = form.v, unit = food ? 'g' : 'ml';
+  const presets = food ? [0,3,5,8,10,15] : null;
+  $('sheetBody').innerHTML = `
+    <div class="info" style="font-size:15px">${md(f.date)} ${mealName(f.date)} ${hm(f.date)}　${esc(f.detail||'')} <b>${round(f.value)}${unit}</b> ${food?'あげた分':'入れた分'}</div>
+    <div class="field"><label class="l">${food ? '残った量（完食なら 0）' : '残っていた量'}</label>
+      <div class="numrow"><button data-step="-${food?1:10}" data-key="left">−</button>
+        <input type="number" inputmode="decimal" step="any" data-k="left" value="${esc(v.left)}" placeholder="未確認なら空欄">
+        <span class="u">${unit}</span><button data-step="${food?1:10}" data-key="left">＋</button></div>
+      ${presets ? `<div class="chips">${presets.map(p=>`<button class="chip ${String(v.left)===String(p)?'on':''}" data-set="left" data-val="${p}">${p===0?'完食':p+'g残し'}</button>`).join('')}</div>` : ''}
+    </div>
+    <p class="s" style="color:var(--sub);font-size:13px">空欄で保存すると「未確認」に戻ります。</p>`;
+}
+
+async function saveResult(){
+  syncInputs();
+  const r = findPair(form.giveId); if (!r) return closeForm();
+  const {food, pair, next} = r, f = pair.f, unit = food ? 'g' : 'ml';
+  const left = parseAmount(form.v.left);
+  if (Number.isNaN(left)) return toast('量は0以上の数字で入力してください', true);
+  if (left != null && left > f.value) return toast(`残りがあげた量（${round(f.value)}${unit}）より多いです`, true);
+  // 残量の記録時刻：次にあげた直前（次がまだなら今）
+  let at = next ? new Date(next.f.date.getTime() - 1000)
+         : pair.lefts.length ? pair.lefts[0].date
+         : new Date(Math.max(Date.now(), f.date.getTime() + 1000));
+  const add = left == null ? [] : [{ cat:f.cat, type: food?'食べ残し':'水残量', value:left, unit, detail:f.detail||'',
+                                     tags:'', memo:'', by:S.who, at:at.toISOString() }];
+  const del = pair.lefts.map(l=>l.id);
+  if (!add.length && !del.length) return closeForm();
+  const btn = $('sheetSave'); btn.disabled = true; btn.textContent = '保存中…';
+  try{
+    const saved = await call('updateRecords', del, add);
+    S.records = S.records.filter(x=>!del.includes(x.id));
+    saved.forEach(x => S.records.push({...x, date:new Date(x.at)}));
+    closeForm(); render(); toast('記録しました');
+  }catch(e){
+    toast('保存に失敗：' + (e.message||e), true);
+  }finally{
+    btn.disabled = false; btn.textContent = '保存';
+  }
+}
+
 function syncInputs(){
   $('sheetBody').querySelectorAll('[data-k]').forEach(el => form.v[el.dataset.k] = el.value);
 }
@@ -553,6 +631,7 @@ function giveRecords(list, base, at, o){
 }
 
 async function saveForm(){
+  if (form && form.type==='結果') return saveResult();
   syncInputs(); renderForm(); syncInputs();
   const {type, v} = form; const c = cat();
   const at = formAt(v);
@@ -676,6 +755,7 @@ $('catTabs').addEventListener('click', e=>{ const b = e.target.closest('[data-i]
 $('prevDay').onclick = ()=>{ S.day = addDays(S.day,-1); renderLog(); };
 $('nextDay').onclick = ()=>{ if (S.day < startOfDay(new Date())){ S.day = addDays(S.day,1); renderLog(); } };
 $('dateLabel').onclick = ()=>{ S.day = startOfDay(new Date()); renderLog(); };
+$('summary').addEventListener('click', e=>{ const b = e.target.closest('[data-give]'); if (b) openResult(b.dataset.give); });
 $('actions').addEventListener('click', e=>{ const b = e.target.closest('[data-type]'); if (b) openForm(b.dataset.type); });
 $('timeline').addEventListener('click', async e=>{
   const b = e.target.closest('.del'); if (!b) return;
